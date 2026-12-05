@@ -1,31 +1,20 @@
 #include "FileSyncActivity.h"
 
-#include <ArduinoJson.h>
 #include <GfxRenderer.h>
-#include <HalStorage.h>
 #include <I18n.h>
-#include <LibraryBuilder.h>
 #include <Logging.h>
 #include <WiFi.h>
 
-#include <algorithm>
 #include <cstdio>
+#include <utility>
 
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
-#include "network/HttpDownloader.h"
-#include "network/ProtectedPaths.h"
 
 namespace {
-
-constexpr int LIST_VERSION = 1;
-constexpr size_t MAX_LIST_BYTES = 4 * 1024;
-constexpr size_t MAX_ITEMS = 8;
-
-bool isHttpUrl(const std::string& url) { return url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0; }
 
 // "/Books/Daily Digest.epub" -> "Daily Digest.epub"
 const char* fileName(const std::string& path) {
@@ -33,47 +22,14 @@ const char* fileName(const std::string& path) {
   return path.c_str() + (slash == std::string::npos ? 0 : slash + 1);
 }
 
-void ensureParentDirectory(const std::string& path) {
-  const size_t slash = path.rfind('/');
-  if (slash == std::string::npos || slash == 0) return;
-  Storage.ensureDirectoryExists(path.substr(0, slash).c_str());
-}
-
 }  // namespace
 
 bool FileSyncActivity::loadList() {
+  std::vector<filesync::Item> files;
   items.clear();
-  if (!Storage.exists(LIST_PATH)) return false;
-
-  std::string raw;
-  if (!Storage.readFileToString("SYNC", LIST_PATH, MAX_LIST_BYTES, raw)) {
-    LOG_ERR("SYNC", "Cannot read %s (empty or over %u bytes)", LIST_PATH, static_cast<unsigned>(MAX_LIST_BYTES));
-    return false;
-  }
-  // Windows tools like to prepend a UTF-8 byte order mark.
-  if (raw.size() >= 3 && raw.compare(0, 3, "\xEF\xBB\xBF") == 0) raw.erase(0, 3);
-
-  JsonDocument doc;
-  const DeserializationError error = deserializeJson(doc, raw);
-  if (error || doc["v"].as<int>() != LIST_VERSION) {
-    LOG_ERR("SYNC", "Invalid or unsupported %s", LIST_PATH);
-    return false;
-  }
-
-  for (JsonVariantConst entry : doc["files"].as<JsonArrayConst>()) {
-    if (items.size() >= MAX_ITEMS) break;
-    Item item;
-    item.url = entry["url"] | "";
-    item.dest = entry["dest"] | "";
-    // Same guard as plugin downloads: absolute, no parent references, never a
-    // credential store.
-    if (!isHttpUrl(item.url) || !protectedpaths::isPluginPath(item.dest) || item.dest.back() == '/') {
-      LOG_ERR("SYNC", "Skipping unusable entry in %s (dest: %s)", LIST_PATH, item.dest.c_str());
-      continue;
-    }
-    items.push_back(std::move(item));
-  }
-  return !items.empty();
+  if (!filesync::loadList(files)) return false;
+  for (auto& file : files) items.push_back(Item{std::move(file)});
+  return true;
 }
 
 void FileSyncActivity::onEnter() {
@@ -134,19 +90,7 @@ void FileSyncActivity::runSync() {
     item.status = ItemStatus::Active;
     requestUpdateAndWait();
 
-    ensureParentDirectory(item.dest);
-    // Staged through "<dest>.part" by the downloader, so a failed transfer
-    // never replaces the copy already on the card.
-    const auto result = HttpDownloader::downloadToFile(item.url, item.dest);
-    if (result == HttpDownloader::OK) {
-      item.status = ItemStatus::Ok;
-      if (library::isLibraryBookFile(item.dest)) library::markLibraryIndexDirty();
-      LOG_INF("SYNC", "Updated %s", item.dest.c_str());
-    } else {
-      item.status = ItemStatus::Failed;
-      LOG_ERR("SYNC", "Download failed for %s (error %d, HTTP %d)", item.dest.c_str(), static_cast<int>(result),
-              HttpDownloader::lastStatus());
-    }
+    item.status = filesync::download(item.file) ? ItemStatus::Ok : ItemStatus::Failed;
   }
 
   state = DONE;
@@ -208,8 +152,9 @@ void FileSyncActivity::render(RenderLock&&) {
           break;
       }
       const int statusW = *status ? renderer.getTextWidth(UI_10_FONT_ID, status, EpdFontFamily::BOLD) : 0;
-      renderer.drawText(UI_12_FONT_ID, side, y,
-                        renderer.truncatedText(UI_12_FONT_ID, fileName(item.dest), contentW - statusW - 16).c_str());
+      renderer.drawText(
+          UI_12_FONT_ID, side, y,
+          renderer.truncatedText(UI_12_FONT_ID, fileName(item.file.dest), contentW - statusW - 16).c_str());
       renderer.drawText(UI_10_FONT_ID, pageWidth - side - statusW, y + 4, status, true, EpdFontFamily::BOLD);
       y += rowH;
     }

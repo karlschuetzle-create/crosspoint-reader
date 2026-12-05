@@ -12,6 +12,12 @@ class SleepActivity final : public Activity {
       : Activity("Sleep", renderer, mappedInput), fromTimeout(fromTimeout) {}
   void onEnter() override;
 
+  // Repaints the Dashboard sleep screen in place, without the "entering
+  // sleep" popup, for a scheduled sync that brought new dashboard data while
+  // the reader was asleep. The display must be initialized. Returns false,
+  // leaving the panel as it is, when the data file is missing or invalid.
+  static bool repaintDashboard(GfxRenderer& renderer);
+
  private:
   void renderDefaultSleepScreen() const;
   void renderCustomSleepScreen() const;

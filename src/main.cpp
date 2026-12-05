@@ -42,9 +42,12 @@
 #include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
+#include "activities/boot_sleep/SleepActivity.h"
+#include "activities/boot_sleep/SleepDashboard.h"
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/ScheduledSync.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "util/ButtonNavigator.h"
 #include "util/PluginEvents.h"
@@ -519,7 +522,50 @@ void enterDeepSleep(bool fromTimeout = false) {
   Storage.prepareForDeepSleep();
   LOG_DBG("MAIN", "Entering deep sleep");
 
+  scheduledsync::armWakeTimer();
   powerManager.startDeepSleep(gpio, wakeOnHeldButton);
+}
+
+void setupDisplayAndFonts(bool seamless);
+
+// Scheduled sync woke the reader from deep sleep (see network/ScheduledSync.h).
+// Runs before the light, Bluetooth and the display are started: fetch the
+// files, repaint the sleep screen only if what it shows has changed, and go
+// back to sleep. The panel keeps its retained frame otherwise, so a wake that
+// brings nothing new costs no refresh.
+static void runScheduledSyncWake() {
+  HalPowerManager::Lock powerLock;
+  LOG_INF("MAIN", "Timer wake: scheduled sync");
+
+  constexpr size_t kDashboardMaxBytes = 16 * 1024;
+  // A Quick Resume sleep left the last page on the panel, not the dashboard.
+  const bool dashboardOnPanel = SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::DASHBOARD &&
+                                !Storage.exists(SLEEP_FRAME_FILE);
+  const uint32_t before =
+      dashboardOnPanel ? scheduledsync::fingerprint(SleepDashboard::DATA_PATH, kDashboardMaxBytes) : 0;
+
+  scheduledsync::run();
+
+  bool displayStarted = false;
+  if (dashboardOnPanel && scheduledsync::fingerprint(SleepDashboard::DATA_PATH, kDashboardMaxBytes) != before) {
+    setupDisplayAndFonts(/*seamless=*/true);
+    displayStarted = true;
+    SleepActivity::repaintDashboard(renderer);
+  }
+
+  // The power button does nothing while the sync runs. If it is down now, the
+  // user is waiting for the reader: start up normally instead of sleeping.
+  const int8_t powerPin = BoardConfig::ACTIVE.input.power;
+  if (powerPin >= 0 && digitalRead(powerPin) == (BoardConfig::ACTIVE.input.powerActiveHigh ? HIGH : LOW)) {
+    LOG_INF("MAIN", "Power button held after scheduled sync, restarting");
+    ESP.restart();
+  }
+
+  halTiltSensor.deepSleep();
+  if (displayStarted) display.deepSleep();
+  Storage.prepareForDeepSleep();
+  scheduledsync::armWakeTimer();
+  powerManager.startDeepSleep(gpio);
 }
 
 void setupDisplayAndFonts(bool seamless = false) {
@@ -688,6 +734,10 @@ void setup() {
   // Restore the monotonic clock floor before anything reads time() (event
   // timestamps, loan-expiry checks).
   trustedtime::init();
+
+  // Does not return: the reader goes back to deep sleep.
+  if (scheduledsync::isTimerWake()) runScheduledSyncWake();
+
   bleturner::begin(pageturner::host, SETTINGS.ble);
 
   // Brightness and warmth are always restored. A normal wake starts with the
@@ -710,6 +760,7 @@ void setup() {
           !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected())) {
         LOG_DBG("MAIN", "Power-button wake not held through verification, sleeping");
         Storage.prepareForDeepSleep();
+        scheduledsync::armWakeTimer();
         powerManager.startDeepSleep(gpio);
       }
       wakePowerReleasePending = true;

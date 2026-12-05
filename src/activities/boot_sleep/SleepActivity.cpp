@@ -820,6 +820,15 @@ void SleepActivity::renderCustomSleepScreen() const {
 
 // Text dashboard from /dashboard.json. Without a usable data file this behaves
 // like Custom, so /sleep.bmp and the sleep image folders keep working.
+bool SleepActivity::repaintDashboard(GfxRenderer& renderer) {
+  RenderLock lock;
+  // Sleep screens draw in normal polarity (see onEnter).
+  display.setInverted(false);
+  if (!SleepDashboard::draw(renderer)) return false;
+  renderer.displayBuffer(kSleepClean);
+  return true;
+}
+
 void SleepActivity::renderDashboardSleepScreen() const {
   if (!SleepDashboard::draw(renderer)) return renderCustomSleepScreen();
   renderer.displayBuffer(kSleepClean);

@@ -16,7 +16,8 @@ What it does, in order:
 4. Shows one line per file ("Done" or "failed") and a summary.
 5. On leaving the screen, disconnects and returns to Home.
 
-Nothing runs in the background: the reader only connects when Sync is chosen.
+Unless [scheduled sync](#scheduled-sync) is turned on, nothing runs in the
+background: the reader only connects when Sync is chosen.
 
 ## The list: `/sync.json`
 
@@ -47,6 +48,45 @@ never need to be compiled into the firmware. Upload it like any other file:
 ```sh
 curl -X POST -F "file=@sync.json" "http://<reader>/upload?path=%2F&overwrite=1"
 ```
+
+## Scheduled sync
+
+**Settings > System > Scheduled Sync** (X4 Pro only, off by default) makes the
+reader fetch the same list by itself while it is asleep: every hour, every 3,
+6 or 12 hours, or once a day.
+
+When the reader goes to sleep it arms a timer next to the power button. When
+the timer fires, the reader:
+
+1. Starts without the screen, the light or Bluetooth.
+2. Joins the Wi-Fi network it used last (10 second limit).
+3. Checks that the server answers (3 second limit), then downloads the list.
+4. Repaints the sleep screen only if it is set to Dashboard and
+   `/dashboard.json` changed. Otherwise the screen is not touched.
+5. Goes back to sleep and arms the timer again.
+
+Good to know:
+
+- The interval is measured from the last scheduled sync, not from the moment
+  the reader went to sleep, so reading every day does not postpone it. A sync
+  that came due while the reader was in use runs a minute after it next goes
+  to sleep.
+- It never runs while the reader is awake. Use File Transfer > Sync for that.
+- A failed attempt (network out of range, computer off) is not retried until
+  the next interval.
+- Below 20% battery the timer is not armed. It resumes with the first sleep
+  after charging.
+- After the battery has run flat or the reader was reset with the pin, the
+  schedule starts over at the next sleep.
+- The power button is ignored for the few seconds a sync takes. If it is
+  still held when the sync ends, the reader starts up normally.
+- With Quick Resume as the sleep screen, files are still fetched but the
+  screen is left alone.
+
+Battery: each wake keeps the processor and the Wi-Fi radio on for roughly 5 to
+15 seconds, and a repaint adds one screen refresh. These are estimates from
+the code path, not measurements. Shorter intervals cost proportionally more;
+the cheapest setting that is fresh enough is the right one.
 
 ## The server
 

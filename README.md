@@ -21,6 +21,7 @@ This is a personal fork of CrossPoint 2.0.0 for an Xteink X4 Pro. It adds:
 
 - **Dashboard sleep screen**: Sleep Screen > Dashboard draws a day-at-a-glance page from `/dashboard.json` on the SD card. Format and fallback rules: [docs/sleep-dashboard.md](docs/sleep-dashboard.md).
 - **Sync**: File Transfer > Sync joins saved Wi-Fi, downloads the files listed in `/sync.json` (for example a daily EPUB and the dashboard data) from a server on your network, and disconnects. Details: [docs/file-sync.md](docs/file-sync.md).
+- **Scheduled Sync**: Settings > System > Scheduled Sync (off by default) wakes the sleeping reader on a timer to fetch the same list, repaints the dashboard if its data changed, and goes back to sleep. Details and battery notes: [docs/file-sync.md](docs/file-sync.md#scheduled-sync).
 - **`x4pro-fork` build environment**: the same flags as `x4pro-gh_release`, with a `-fork.N` version label so the boot screen, Settings, About and `/api/status` show which build is running.
 
 Everything else, including the File Transfer web API, is unchanged from upstream.

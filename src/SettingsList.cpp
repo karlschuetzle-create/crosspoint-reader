@@ -202,6 +202,13 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
       StrId::STR_TIME_TO_SLEEP, &CrossPointSettings::sleepTimeoutMinutes,
       {CrossPointSettings::MIN_SLEEP_TIMEOUT_MINUTES, CrossPointSettings::MAX_SLEEP_TIMEOUT_MINUTES, 1},
       "sleepTimeoutMinutes", StrId::STR_CAT_SYSTEM));
+  // Timer wake needs a board that keeps its RTC domain powered in deep sleep;
+  // only the X4 Pro has been tried.
+  if (BoardConfig::isX4Pro())
+    emit(SettingInfo::Enum(StrId::STR_SCHEDULED_SYNC, &CrossPointSettings::scheduledSync,
+                           {StrId::STR_STATE_OFF, StrId::STR_SYNC_EVERY_HOUR, StrId::STR_SYNC_EVERY_3_HOURS,
+                            StrId::STR_SYNC_EVERY_6_HOURS, StrId::STR_SYNC_EVERY_12_HOURS, StrId::STR_SYNC_ONCE_A_DAY},
+                           "scheduledSync", StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_SHOW_HIDDEN_FILES, &CrossPointSettings::showHiddenFiles, "showHiddenFiles",
                            StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_LIBRARY_USE_METADATA, &CrossPointSettings::libraryUseMetadata,

@@ -150,6 +150,18 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     SLEEP_TIMEOUT_COUNT
   };
 
+  // Scheduled sync: how often the reader wakes from deep sleep to fetch the
+  // files listed in /sync.json (see docs/file-sync.md)
+  enum SCHEDULED_SYNC {
+    SCHEDULED_SYNC_OFF = 0,
+    SCHEDULED_SYNC_1H = 1,
+    SCHEDULED_SYNC_3H = 2,
+    SCHEDULED_SYNC_6H = 3,
+    SCHEDULED_SYNC_12H = 4,
+    SCHEDULED_SYNC_24H = 5,
+    SCHEDULED_SYNC_COUNT
+  };
+
   // E-ink refresh frequency (pages between full refreshes).
   enum REFRESH_FREQUENCY {
     REFRESH_1 = 0,
@@ -328,6 +340,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t paragraphAlignment = JUSTIFIED;
   // Auto-sleep timeout setting (default 10 minutes). Legacy sleepTimeout enum values are migration-only.
   uint8_t sleepTimeoutMinutes = 10;
+  // Timer wake from deep sleep to fetch /sync.json's files (default off)
+  uint8_t scheduledSync = SCHEDULED_SYNC_OFF;
   // E-ink refresh frequency (default 15 pages)
   uint8_t refreshFrequency = REFRESH_15;
   uint8_t hyphenationEnabled = 0;

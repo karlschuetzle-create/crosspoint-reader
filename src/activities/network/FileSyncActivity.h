@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "activities/Activity.h"
+#include "network/FileSync.h"
 
 // File Transfer > Sync. Joins Wi-Fi (reusing the normal Wi-Fi selection flow,
 // which auto-connects to a saved network), downloads every file listed in
@@ -12,9 +13,6 @@
 // when the screen is left. See docs/file-sync.md for the list format.
 class FileSyncActivity final : public Activity {
  public:
-  // SD card path of the list of files to fetch.
-  static constexpr char LIST_PATH[] = "/sync.json";
-
   explicit FileSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
       : Activity("FileSync", renderer, mappedInput) {}
 
@@ -29,8 +27,7 @@ class FileSyncActivity final : public Activity {
   enum State { SYNCING, DONE, NO_LIST, NO_WIFI };
   enum class ItemStatus { Pending, Active, Ok, Failed };
   struct Item {
-    std::string url;
-    std::string dest;
+    filesync::Item file;
     ItemStatus status = ItemStatus::Pending;
   };
 
