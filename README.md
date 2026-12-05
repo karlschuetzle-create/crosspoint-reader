@@ -15,6 +15,59 @@ Check [our Devices page](https://crosspointreader.com/devices) for the full list
 
 > If you're planning to buy an Xteink device, consider purchasing an **X3/X4 Developer Edition** through https://crosspointreader.com. CrossPoint receives a small share of each sale, helping fund development costs.
 
+## This fork: X4 Pro dashboard build
+
+This is a personal fork of CrossPoint 2.0.0 for an Xteink X4 Pro. It adds:
+
+- **Dashboard sleep screen**: Sleep Screen > Dashboard draws a day-at-a-glance page from `/dashboard.json` on the SD card. Format and fallback rules: [docs/sleep-dashboard.md](docs/sleep-dashboard.md).
+- **`x4pro-fork` build environment**: the same flags as `x4pro-gh_release`, with a `-fork.N` version label so the boot screen, Settings, About and `/api/status` show which build is running.
+
+Everything else, including the File Transfer web API, is unchanged from upstream.
+
+### Build
+
+```sh
+git clone --recursive <this repository>
+cd crosspoint-reader
+python -m venv .venv
+.venv/Scripts/pip install "https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip"   # the pioarduino core pinned in docs/contributing/getting-started.md
+.venv/Scripts/pio run -e x4pro-fork
+```
+
+The image to flash is `.pio/build/x4pro-fork/firmware.bin`. Copy it somewhere else before the next build: PlatformIO empties `.pio/build` whenever `platformio.ini` changes.
+
+On Windows, four things are needed for the build to get through:
+
+- Run it from PowerShell or cmd, not Git Bash. Espressif's tool installer refuses MSYS shells.
+- Set `PLATFORMIO_CORE_DIR` to a short folder such as `C:\pio`. The ESP32 libraries exceed the 260-character path limit under the default `%USERPROFILE%\.platformio`.
+- Set `PYTHONUTF8=1` when redirecting the build output to a file.
+- Clone with `git config core.autocrlf false` (in the main repository and in `freeink-sdk`). With CRLF line endings the SdFat patch step fails.
+
+### Flash (app slot only)
+
+Do **not** use `pio run -t upload` on a device that keeps the stock firmware in the first app slot. It writes the bootloader, the partition table and the app at `0x10000`, which replaces the stock firmware.
+
+Write only `firmware.bin` to the app slot CrossPoint boots from. Read the device's own partition table first to get that slot's offset; on the dual-boot X4 Pro this fork was made for, it is `0x7F0000`:
+
+```sh
+esptool --chip esp32s3 --port <PORT> read-flash 0x8000 0xC00 partition-table.bin    # check the layout
+esptool --chip esp32s3 --port <PORT> write-flash 0x7F0000 firmware.bin
+```
+
+The reader must be awake for its serial port to appear. The image has to fit the slot (5.4 MB in an 8 MB slot here).
+
+For the same reason, avoid CrossPoint's own Wi-Fi and SD-card firmware update on a dual-boot device: it writes the other app slot.
+
+### Roll back
+
+Flash the official release image to the same offset. Books, settings and the SD card are not touched.
+
+```sh
+esptool --chip esp32s3 --port <PORT> write-flash 0x7F0000 crosspoint-2.0.0-x4pro.bin
+```
+
+Builds made from source do not contain the upstream release key for LCP-protected books, so LCP enrollment only works on official images.
+
 ## What can CrossPoint do?
 
 - **Reader engine**: EPUB 2/3 rendering with embedded-style option, image handling, hyphenation, kerning, adaptive table layouts, native CJK ruby annotations, chapter navigation, footnotes, bookmarks, dictionary lookups ([StarDict](docs/dictionary.md)), go-to-percent, auto page turn, orientation control, focus reading, KOReader progress sync and more.
