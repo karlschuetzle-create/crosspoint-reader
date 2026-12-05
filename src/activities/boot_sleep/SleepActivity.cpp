@@ -25,6 +25,7 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "SleepDashboard.h"
 #include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -741,6 +742,8 @@ void SleepActivity::onEnter() {
       return renderBlankSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM):
       return renderCustomSleepScreen();
+    case (CrossPointSettings::SLEEP_SCREEN_MODE::DASHBOARD):
+      return renderDashboardSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER):
       return renderCoverSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM):
@@ -813,6 +816,13 @@ void SleepActivity::renderCustomSleepScreen() const {
   }
 
   renderDefaultSleepScreen();
+}
+
+// Text dashboard from /dashboard.json. Without a usable data file this behaves
+// like Custom, so /sleep.bmp and the sleep image folders keep working.
+void SleepActivity::renderDashboardSleepScreen() const {
+  if (!SleepDashboard::draw(renderer)) return renderCustomSleepScreen();
+  renderer.displayBuffer(kSleepClean);
 }
 
 // Sleep screens paint with a single HALF refresh (stock parity): the OEM X4
