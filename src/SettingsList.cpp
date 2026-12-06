@@ -181,6 +181,12 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   if (BoardConfig::isX4Pro())
     emit(SettingInfo::Toggle(StrId::STR_DBL_CLICK_PWR_LIGHT, &CrossPointSettings::doubleClickPwrLight,
                              "doubleClickPwrLight", StrId::STR_CAT_CONTROLS));
+  // Sleep light keeps the reader up on its PWM light; only tried on the X4 Pro.
+  if (BoardConfig::isX4Pro())
+    emit(SettingInfo::Enum(StrId::STR_SLEEP_LIGHT, &CrossPointSettings::sleepLight,
+                           {StrId::STR_STATE_OFF, StrId::STR_SLEEP_LIGHT_1_MIN, StrId::STR_SLEEP_LIGHT_5_MIN,
+                            StrId::STR_SLEEP_LIGHT_15_MIN, StrId::STR_SLEEP_LIGHT_1_HOUR},
+                           "sleepLight", StrId::STR_CAT_CONTROLS));
   emit(buildShortPowerButtonSetting());
   // Always persisted; getSettingsList() hides it when the IMU probe fails.
   emit(SettingInfo::Enum(StrId::STR_TILT_PAGE_TURN, &CrossPointSettings::tiltPageTurn,

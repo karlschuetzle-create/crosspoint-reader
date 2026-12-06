@@ -23,6 +23,7 @@
 #include <XteinkDetect.h>
 #include <builtinFonts/all.h>
 #include <esp_heap_caps.h>
+#include <esp_system.h>
 #include <esp_wifi.h>
 #include <time.h>
 
@@ -78,6 +79,10 @@ static unsigned long lastX4ProPowerClickAt = 0;
 namespace {
 constexpr unsigned long X4PRO_POWER_DOUBLE_CLICK_MS = 500;
 constexpr unsigned long X4PRO_POWER_CLICK_MAX_HOLD_MS = 300;
+// Sleep light: a power press on the sleeping reader held at least this long
+// wakes it; a shorter one toggles the light.
+constexpr unsigned long SLEEP_LIGHT_HOLD_MS = 600;
+constexpr unsigned long SLEEP_LIGHT_POLL_MS = 20;
 }  // namespace
 
 // A wake hold must never become an in-app power-button action.  Boot may continue
@@ -568,6 +573,79 @@ static void runScheduledSyncWake() {
   powerManager.startDeepSleep(gpio);
 }
 
+static bool powerButtonDown() {
+  const int8_t pin = BoardConfig::ACTIVE.input.power;
+  return pin >= 0 && digitalRead(pin) == (BoardConfig::ACTIVE.input.powerActiveHigh ? HIGH : LOW);
+}
+
+static unsigned long sleepLightTimeoutMs() {
+  switch (SETTINGS.sleepLight) {
+    case CrossPointSettings::SLEEP_LIGHT_1_MIN:
+      return 60UL * 1000;
+    case CrossPointSettings::SLEEP_LIGHT_15_MIN:
+      return 15UL * 60 * 1000;
+    case CrossPointSettings::SLEEP_LIGHT_1_HOUR:
+      return 60UL * 60 * 1000;
+    case CrossPointSettings::SLEEP_LIGHT_5_MIN:
+    default:
+      return 5UL * 60 * 1000;
+  }
+}
+
+// Sleep light (Settings > Controls > Click Power in Sleep for Light): the power
+// button ended deep sleep. Returns when the press is a hold, and the caller
+// carries on with the normal wake. A click lights the sleep screen instead:
+// the reader idles here at the low CPU clock, with the display, touch and
+// radios never started, until a second click or the timeout turns the light
+// off and it goes back to deep sleep. A hold while lit also returns, light on.
+// The light needs the PWM running, which deep sleep stops, so a lit reader
+// draws about what an idle page does; the timeout bounds that.
+static void runSleepLight(const bool heldAtBoot) {
+  // millis() started with the app, a moment after the press itself.
+  if (heldAtBoot) {
+    while (powerButtonDown()) {
+      if (millis() >= SLEEP_LIGHT_HOLD_MS) return;
+      delay(10);
+    }
+  }
+
+  LOG_INF("LIGHT", "Sleep light on");
+  Frontlight.setOn(true);
+  powerManager.setPowerSaving(true);
+
+  const unsigned long timeoutMs = sleepLightTimeoutMs();
+  const unsigned long litAt = millis();
+  bool pressed = false;
+  unsigned long pressedAt = 0;
+  bool wake = false;
+  while (millis() - litAt < timeoutMs) {
+    delay(SLEEP_LIGHT_POLL_MS);
+    if (!powerButtonDown()) {
+      if (pressed) break;  // click: light off
+      continue;
+    }
+    if (!pressed) {
+      pressed = true;
+      pressedAt = millis();
+    } else if (millis() - pressedAt >= SLEEP_LIGHT_HOLD_MS) {
+      wake = true;
+      break;
+    }
+  }
+
+  powerManager.setPowerSaving(false);
+  if (wake) {
+    LOG_INF("LIGHT", "Sleep light: hold, waking");
+    return;
+  }
+  LOG_INF("LIGHT", "Sleep light off");
+  Frontlight.setOn(false);
+  halTiltSensor.deepSleep();
+  Storage.prepareForDeepSleep();
+  scheduledsync::armWakeTimer();
+  powerManager.startDeepSleep(gpio);
+}
+
 void setupDisplayAndFonts(bool seamless = false) {
 #if !FREEINK_MCU_C3
   // C3 resolves its controller in HalGPIO::begin() before SPI claims the
@@ -756,8 +834,14 @@ void setup() {
       // With Short Power Button Press = Sleep, a single click wakes on any
       // device; otherwise the button must still be held (ghost-wake debounce).
       // Picco: plugging in USB pulses the wake line; power on, as stock does.
-      if (!wakeHoldVerified && SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::SLEEP &&
-          !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected())) {
+      // Sleep light takes over a wake from deep sleep: a click lights the
+      // sleep screen and only a hold gets past it. Not on a cold boot, and not
+      // with the recovery key down.
+      if (BoardConfig::isX4Pro() && SETTINGS.sleepLight != CrossPointSettings::SLEEP_LIGHT_OFF &&
+          Frontlight.present() && esp_reset_reason() == ESP_RST_DEEPSLEEP && !recoveryFirmwareMode) {
+        runSleepLight(wakeHoldVerified);
+      } else if (!wakeHoldVerified && SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::SLEEP &&
+                 !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected())) {
         LOG_DBG("MAIN", "Power-button wake not held through verification, sleeping");
         Storage.prepareForDeepSleep();
         scheduledsync::armWakeTimer();

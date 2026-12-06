@@ -162,6 +162,17 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     SCHEDULED_SYNC_COUNT
   };
 
+  // Sleep light (X4 Pro): a power click on the sleeping reader lights the
+  // sleep screen for this long instead of waking it; a held press wakes.
+  enum SLEEP_LIGHT {
+    SLEEP_LIGHT_OFF = 0,
+    SLEEP_LIGHT_1_MIN = 1,
+    SLEEP_LIGHT_5_MIN = 2,
+    SLEEP_LIGHT_15_MIN = 3,
+    SLEEP_LIGHT_1_HOUR = 4,
+    SLEEP_LIGHT_COUNT
+  };
+
   // E-ink refresh frequency (pages between full refreshes).
   enum REFRESH_FREQUENCY {
     REFRESH_1 = 0,
@@ -314,6 +325,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // X4 Pro: double-click power toggles the frontlight. Disabling frees the
   // power button for shortPwrBtn actions without the double-click wait.
   uint8_t doubleClickPwrLight = 1;
+  // X4 Pro: a power click during sleep toggles the light and only a held
+  // press wakes (default off: the button wakes as upstream).
+  uint8_t sleepLight = SLEEP_LIGHT_OFF;
   uint8_t homeButtonTapAction = static_cast<uint8_t>(HomeButtonAction::Home);
   uint8_t homeButtonDoubleTapAction = static_cast<uint8_t>(HomeButtonAction::ToggleFrontlight);
   uint8_t homeButtonLongPressAction = static_cast<uint8_t>(HomeButtonAction::ReaderMenu);
