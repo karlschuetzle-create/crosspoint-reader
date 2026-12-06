@@ -4,18 +4,34 @@
 #include <HalStorage.h>
 #include <LibraryBuilder.h>
 #include <Logging.h>
+#include <TrustedTime.h>
 #include <WiFi.h>
 
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <ctime>
 
+#include "CrossPointSettings.h"
 #include "network/HttpDownloader.h"
 #include "network/ProtectedPaths.h"
+#include "util/BookCacheUtils.h"
 
 namespace {
 
 constexpr int LIST_VERSION = 1;
 constexpr size_t MAX_LIST_BYTES = 4 * 1024;
 constexpr size_t MAX_ITEMS = 8;
+constexpr size_t MAX_HOME_LABEL_BYTES = 28;
+constexpr char LAST_SYNC_PATH[] = "/.crosspoint/last_sync.txt";
+
+// Cuts a UTF-8 string to at most maxBytes without splitting a character.
+void clampUtf8(std::string& s, const size_t maxBytes) {
+  if (s.size() <= maxBytes) return;
+  size_t cut = maxBytes;
+  while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) cut--;
+  s.erase(cut);
+}
 
 bool isHttpUrl(const std::string& url) { return url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0; }
 
@@ -77,6 +93,8 @@ bool loadList(std::vector<Item>& items) {
     Item item;
     item.url = entry["url"] | "";
     item.dest = entry["dest"] | "";
+    item.home = entry["home"] | "";
+    clampUtf8(item.home, MAX_HOME_LABEL_BYTES);
     // Same guard as plugin downloads: absolute, no parent references, never a
     // credential store.
     if (!isHttpUrl(item.url) || !protectedpaths::isPluginPath(item.dest) || item.dest.back() == '/') {
@@ -88,19 +106,89 @@ bool loadList(std::vector<Item>& items) {
   return !items.empty();
 }
 
-bool download(const Item& item) {
+Outcome download(const Item& item) {
   ensureParentDirectory(item.dest);
+  const uint32_t before = fingerprint(item.dest);
   // Staged through "<dest>.part" by the downloader, so a failed transfer
   // never replaces the copy already on the card.
   const auto result = HttpDownloader::downloadToFile(item.url, item.dest);
   if (result != HttpDownloader::OK) {
     LOG_ERR("SYNC", "Download failed for %s (error %d, HTTP %d)", item.dest.c_str(), static_cast<int>(result),
             HttpDownloader::lastStatus());
-    return false;
+    return Outcome::Failed;
   }
+  if (before != 0 && fingerprint(item.dest) == before) {
+    LOG_INF("SYNC", "No change in %s", item.dest.c_str());
+    return Outcome::Unchanged;
+  }
+  // Same as an upload that overwrites a book: drop what was cached for the
+  // old content.
+  clearBookCache(item.dest);
   if (library::isLibraryBookFile(item.dest)) library::markLibraryIndexDirty();
   LOG_INF("SYNC", "Updated %s", item.dest.c_str());
+  return Outcome::Updated;
+}
+
+uint32_t fingerprint(const std::string& path) {
+  if (!Storage.exists(path.c_str())) return 0;
+  HalFile file;
+  if (!Storage.openFileForRead("SYNC", path, file)) return 0;
+  uint32_t hash = 2166136261u;  // FNV-1a
+  uint8_t buffer[512];
+  int count = 0;
+  while ((count = file.read(buffer, sizeof(buffer))) > 0) {
+    for (int i = 0; i < count; i++) {
+      hash ^= buffer[i];
+      hash *= 16777619u;
+    }
+  }
+  file.close();
+  return hash == 0 ? 1 : hash;
+}
+
+void recordSync() {
+  const int64_t now = trustedtime::trustedNow();
+  if (now <= 0) return;
+  char text[24];
+  snprintf(text, sizeof(text), "%lld", static_cast<long long>(now));
+  Storage.ensureDirectoryExists("/.crosspoint");
+  if (!Storage.writeFile(LAST_SYNC_PATH, String(text))) LOG_ERR("SYNC", "Cannot write %s", LAST_SYNC_PATH);
+}
+
+bool lastSyncText(char* out, const size_t len) {
+  if (!Storage.exists(LAST_SYNC_PATH)) return false;
+  std::string raw;
+  if (!Storage.readFileToString("SYNC", LAST_SYNC_PATH, 32, raw)) return false;
+  const long long epoch = strtoll(raw.c_str(), nullptr, 10);
+  if (epoch <= 0) return false;
+
+  const time_t when = static_cast<time_t>(epoch);
+  struct tm local;
+  if (!localtime_r(&when, &local)) return false;
+  char text[24];
+  if (SETTINGS.clockFormat == 1) {
+    // 12-hour clock without the leading zero strftime's %I adds.
+    char day[8];
+    strftime(day, sizeof(day), "%a", &local);
+    const int hour = local.tm_hour % 12 == 0 ? 12 : local.tm_hour % 12;
+    snprintf(text, sizeof(text), "%s %d:%02d %s", day, hour, local.tm_min, local.tm_hour < 12 ? "AM" : "PM");
+  } else if (strftime(text, sizeof(text), "%a %H:%M", &local) == 0) {
+    return false;
+  }
+  snprintf(out, len, "%s", text);
   return true;
+}
+
+bool homeShortcut(std::string& label, std::string& path) {
+  std::vector<Item> items;
+  if (!loadList(items)) return false;
+  for (const auto& item : items) {
+    if (item.home.empty() || !library::isLibraryBookFile(item.dest) || !Storage.exists(item.dest.c_str())) continue;
+    label = item.home;
+    path = item.dest;
+    return true;
+  }
+  return false;
 }
 
 bool serverReachable(const Item& item, const int timeoutMs) {

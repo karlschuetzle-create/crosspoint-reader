@@ -23,6 +23,12 @@ class HomeActivity final : public Activity {
   // installed, otherwise OPDS. The index converters gate on its presence.
   bool hasLibrarySlot() const { return hasPlugins || hasOpdsServers; }
   bool hasContinueReading = false;
+  // Optional first menu row that opens one fixed book: the /sync.json entry
+  // with a "home" label (see docs/file-sync.md). List homes only.
+  bool hasShortcut = false;
+  std::string shortcutLabel;
+  std::string shortcutPath;
+  bool shortcutRowFits() const;
   bool coverRendered = false;      // Track if cover has been rendered once
   bool coverBufferStored = false;  // Track if cover buffer is stored
   uint8_t* coverBuffer = nullptr;  // HomeActivity's own buffer for cover image

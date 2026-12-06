@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
+#include <I18n.h>
 #include <Logging.h>
 
 #include <algorithm>
@@ -10,6 +11,7 @@
 #include <string>
 
 #include "fontIds.h"
+#include "network/FileSync.h"
 
 namespace {
 
@@ -96,7 +98,9 @@ bool SleepDashboard::draw(GfxRenderer& renderer) {
 
   renderer.clearScreen();
 
-  // --- Header band: weekday, date, and a short badge on the right ---
+  // --- Header band: weekday and date on the left; on the right a short badge
+  // and, under it, when the reader last fetched its files itself (File
+  // Transfer > Sync or scheduled sync; absent until a first sync is recorded) ---
   const int headerH = 8 + labelH + renderer.getLineHeight(DATE_FONT) + 4;
   renderer.fillRect(0, 0, width, headerH);
   const std::string badge = fit(META_FONT, text(doc["badge"]), contentW / 2);
@@ -104,8 +108,20 @@ bool SleepDashboard::draw(GfxRenderer& renderer) {
   renderer.drawText(META_FONT, width - MARGIN - badgeW, 8, badge.c_str(), false);
   renderer.drawText(LABEL_FONT, MARGIN, 8, fit(LABEL_FONT, text(doc["day"]), contentW - badgeW - 12, bold).c_str(),
                     false, bold);
-  renderer.drawText(DATE_FONT, MARGIN, 8 + labelH - 4, fit(DATE_FONT, text(doc["date"]), contentW, bold).c_str(),
-                    false, bold);
+  char synced[48] = "";
+  char syncedWhen[24];
+  if (filesync::lastSyncText(syncedWhen, sizeof(syncedWhen))) {
+    snprintf(synced, sizeof(synced), tr(STR_FILE_SYNC_LAST), syncedWhen);
+  }
+  const int syncedW = synced[0] ? renderer.getTextWidth(FOOTER_FONT, synced) : 0;
+  const int dateY = 8 + labelH - 4;
+  if (syncedW > 0) {
+    // On the date's baseline.
+    const int syncedY = dateY + renderer.getFontAscenderSize(DATE_FONT) - renderer.getFontAscenderSize(FOOTER_FONT);
+    renderer.drawText(FOOTER_FONT, width - MARGIN - syncedW, syncedY, synced, false);
+  }
+  const int dateW = contentW - (syncedW > 0 ? syncedW + 14 : 0);
+  renderer.drawText(DATE_FONT, MARGIN, dateY, fit(DATE_FONT, text(doc["date"]), dateW, bold).c_str(), false, bold);
 
   // --- Footer band ---
   const int footerH = footerTextH + 10;

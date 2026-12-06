@@ -1,7 +1,6 @@
 #include "ScheduledSync.h"
 
 #include <HalPowerManager.h>
-#include <HalStorage.h>
 #include <Logging.h>
 #include <TrustedTime.h>
 #include <WiFi.h>
@@ -10,7 +9,6 @@
 #include <esp_sleep.h>
 #include <esp_system.h>
 
-#include <string>
 #include <vector>
 
 #include "CrossPointSettings.h"
@@ -149,27 +147,16 @@ Result run() {
   // instead of waiting out a connect timeout per file.
   if (filesync::serverReachable(items.front(), SERVER_PROBE_TIMEOUT_MS)) {
     for (const auto& item : items) {
-      if (filesync::download(item)) result.updated++;
+      if (filesync::download(item) != filesync::Outcome::Failed) result.arrived++;
     }
+    if (result.complete()) filesync::recordSync();
   } else {
     LOG_INF("SYNC", "Scheduled sync: server not reachable");
   }
 
   shutDownWifi();
-  LOG_INF("SYNC", "Scheduled sync: %d of %d files updated", result.updated, result.total);
+  LOG_INF("SYNC", "Scheduled sync: %d of %d files arrived", result.arrived, result.total);
   return result;
-}
-
-uint32_t fingerprint(const char* path, const size_t maxBytes) {
-  if (!Storage.exists(path)) return 0;
-  std::string content;
-  if (!Storage.readFileToString("SYNC", path, maxBytes, content)) return 0;
-  uint32_t hash = 2166136261u;  // FNV-1a
-  for (const unsigned char c : content) {
-    hash ^= c;
-    hash *= 16777619u;
-  }
-  return hash == 0 ? 1 : hash;
 }
 
 }  // namespace scheduledsync

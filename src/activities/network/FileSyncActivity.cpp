@@ -86,12 +86,16 @@ void FileSyncActivity::runSync() {
     return;
   }
 
+  size_t arrived = 0;
   for (auto& item : items) {
     item.status = ItemStatus::Active;
     requestUpdateAndWait();
 
-    item.status = filesync::download(item.file) ? ItemStatus::Ok : ItemStatus::Failed;
+    const bool ok = filesync::download(item.file) != filesync::Outcome::Failed;
+    item.status = ok ? ItemStatus::Ok : ItemStatus::Failed;
+    if (ok) arrived++;
   }
+  if (arrived == items.size()) filesync::recordSync();
 
   state = DONE;
   requestUpdate();

@@ -47,6 +47,7 @@
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/FileSync.h"
 #include "network/ScheduledSync.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "util/ButtonNavigator.h"
@@ -530,24 +531,23 @@ void setupDisplayAndFonts(bool seamless);
 
 // Scheduled sync woke the reader from deep sleep (see network/ScheduledSync.h).
 // Runs before the light, Bluetooth and the display are started: fetch the
-// files, repaint the sleep screen only if what it shows has changed, and go
-// back to sleep. The panel keeps its retained frame otherwise, so a wake that
-// brings nothing new costs no refresh.
+// files, repaint the Dashboard sleep screen when the sync went through (its
+// footer shows the time of the last sync) or its data changed, and go back to
+// sleep. After a failed attempt the panel keeps its retained frame, so the
+// time on it stops advancing.
 static void runScheduledSyncWake() {
   HalPowerManager::Lock powerLock;
   LOG_INF("MAIN", "Timer wake: scheduled sync");
 
-  constexpr size_t kDashboardMaxBytes = 16 * 1024;
   // A Quick Resume sleep left the last page on the panel, not the dashboard.
   const bool dashboardOnPanel = SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::DASHBOARD &&
                                 !Storage.exists(SLEEP_FRAME_FILE);
-  const uint32_t before =
-      dashboardOnPanel ? scheduledsync::fingerprint(SleepDashboard::DATA_PATH, kDashboardMaxBytes) : 0;
+  const uint32_t before = dashboardOnPanel ? filesync::fingerprint(SleepDashboard::DATA_PATH) : 0;
 
-  scheduledsync::run();
+  const scheduledsync::Result result = scheduledsync::run();
 
   bool displayStarted = false;
-  if (dashboardOnPanel && scheduledsync::fingerprint(SleepDashboard::DATA_PATH, kDashboardMaxBytes) != before) {
+  if (dashboardOnPanel && (result.complete() || filesync::fingerprint(SleepDashboard::DATA_PATH) != before)) {
     setupDisplayAndFonts(/*seamless=*/true);
     displayStarted = true;
     SleepActivity::repaintDashboard(renderer);

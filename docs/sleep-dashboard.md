@@ -65,3 +65,7 @@ line. All text is drawn as given: format dates and times before writing the
 file. The built-in UI fonts cover Latin and Latin Extended-A.
 
 The section headings are fixed English text.
+
+Under the badge the reader adds "Synced" and the time it last fetched its
+files itself, once [Sync](file-sync.md#last-sync-time) has run. That line
+comes from the reader, not from this file.

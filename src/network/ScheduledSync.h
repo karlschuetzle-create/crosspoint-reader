@@ -1,8 +1,5 @@
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
-
 // Scheduled sync: while the reader is in deep sleep, a timer wakes it every
 // few hours to fetch the files listed in /sync.json, then it goes back to
 // sleep. Off by default (Settings > System > Scheduled Sync). The wake runs
@@ -22,17 +19,14 @@ void armWakeTimer();
 
 struct Result {
   bool attempted = false;  // false: off, low battery, no list or no saved network
-  int updated = 0;
+  int arrived = 0;         // files downloaded, changed or not
   int total = 0;
+  bool complete() const { return total > 0 && arrived == total; }
 };
 
 // Joins the last used saved network, downloads the list, and takes Wi-Fi down
 // again. Bounded: a network out of range or a server that is off ends the
 // attempt within seconds. Always schedules the next sync one interval ahead.
 Result run();
-
-// Content hash of a small file, 0 when it is missing or larger than maxBytes.
-// Lets the caller tell whether a sync changed what the sleep screen shows.
-uint32_t fingerprint(const char* path, size_t maxBytes);
 
 }  // namespace scheduledsync

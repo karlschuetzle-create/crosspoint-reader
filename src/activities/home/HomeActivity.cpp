@@ -25,6 +25,7 @@
 #include "RecentBooksStore.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/FileSync.h"
 
 int HomeActivity::getMenuItemCount() const {
   int count = 4;  // File Browser, Library, File transfer, Settings
@@ -34,7 +35,22 @@ int HomeActivity::getMenuItemCount() const {
   if (hasLibrarySlot()) {
     count++;
   }
+  if (hasShortcut) {
+    count++;
+  }
   return count;
+}
+
+// The list menu does not scroll: only add the shortcut row where the theme
+// leaves room for it above the button hints.
+bool HomeActivity::shortcutRowFits() const {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  int rows = 5;  // File Browser, Library, File transfer, Settings + the shortcut
+  if (hasLibrarySlot()) rows++;
+  if (metrics.homeContinueReadingInMenu && !recentBooks.empty()) rows++;
+  const int menuTop = metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset;
+  const int available = renderer.getScreenHeight() - metrics.buttonHintsHeight - menuTop;
+  return rows * GUI.getMenuRowHeight(renderer) + (rows - 1) * metrics.menuSpacing <= available;
 }
 
 void HomeActivity::loadRecentBooks(int maxBooks) {
@@ -249,7 +265,10 @@ void HomeActivity::onEnter() {
     coverGridUi->begin(recentBooks, hasLibrarySlot(), hasContinueReading);
   }
 
-  const auto base = static_cast<int>(recentBooks.size());
+  // The cover grid home has a fixed tab bar with no slot for the shortcut.
+  hasShortcut = !coverGridUi && filesync::homeShortcut(shortcutLabel, shortcutPath) && shortcutRowFits();
+
+  const auto base = static_cast<int>(recentBooks.size()) + (hasShortcut ? 1 : 0);
   selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, hasLibrarySlot());
 
   // Trigger first update
@@ -310,7 +329,14 @@ void HomeActivity::loop() {
       onRecentBookSelected(recentBooks[selectorIndex].path);
       return;
     }
-    const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
+    int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
+    if (hasShortcut) {
+      if (menuIndex == 0) {
+        onRecentBookSelected(shortcutPath);
+        return;
+      }
+      menuIndex--;
+    }
     switch (indexToMenuItem(menuIndex, hasLibrarySlot())) {
       case HomeMenuItem::FILE_BROWSER:
         onFileBrowserOpen();
@@ -531,6 +557,11 @@ void HomeActivity::render(RenderLock&&) {
   if (hasLibrarySlot()) {
     menuItems.insert(menuItems.begin() + 2, hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER));
     menuIcons.insert(menuIcons.begin() + 2, Plugins);
+  }
+
+  if (hasShortcut) {
+    menuItems.insert(menuItems.begin(), shortcutLabel.c_str());
+    menuIcons.insert(menuIcons.begin(), Book);
   }
 
   if (metrics.homeContinueReadingInMenu && !recentBooks.empty()) {
